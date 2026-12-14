@@ -43,13 +43,13 @@ test('calculates exact FY 2024-25 New Regime tax + 4% cess for ₹10,00,000 and 
   const incomeInput = container.querySelector('input[name="annualIncome"]');
   const taxInput = container.querySelector('input[name="taxPaid"]');
 
-  // ₹10,00,000 -> 45,000 + 1,00,000*0.15 = 60,000; + 4% cess = 62,400
+  // FY 2024-25 (Budget July 2024): ₹10,00,000 -> (20,000 + 30,000) * 1.04 = 52,000
   fireEvent.change(incomeInput, { target: { name: 'annualIncome', value: '1000000' } });
-  expect(String(taxInput.value)).toBe('62400');
+  expect(String(taxInput.value)).toBe('52000');
 
-  // ₹16,00,000 -> 1,50,000 + 1,00,000*0.30 = 1,80,000; + 4% cess = 1,87,200
+  // FY 2024-25: ₹16,00,000 -> (1,40,000 + 30,000) * 1.04 = 1,76,800
   fireEvent.change(incomeInput, { target: { name: 'annualIncome', value: '1600000' } });
-  expect(String(taxInput.value)).toBe('187200');
+  expect(String(taxInput.value)).toBe('176800');
 });
 
 test('handles zero or empty annual income gracefully', async () => {

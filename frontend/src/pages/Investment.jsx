@@ -469,9 +469,12 @@ export default function Investment() {
     console.warn('Duplicate goal IDs detected in investment goals:', goalIds);
   }
 
-  // Calculate real values from backend data
+  // Calculate real values from backend data (subtract withdrawals/fees instead of adding them)
   const yourInvestment = goals.reduce((sum, g) => sum + (Number(g.targetAmount) || 0), 0);
-  const currentValue = filteredTx.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const currentValue = transactions.reduce((sum, tx) => {
+    const amt = Number(tx.amount) || 0;
+    return sum + (tx.transactionType === 'withdrawal' || tx.transactionType === 'fees' ? -amt : amt);
+  }, 0);
   const roi = yourInvestment > 0 ? (((currentValue - yourInvestment) / yourInvestment) * 100).toFixed(2) : '0.00';
   const indexValue = 41045.12; // Placeholder, replace with real index if available
   const indexChange = '+1500 1.5%'; // Placeholder
@@ -495,9 +498,9 @@ export default function Investment() {
     
     // Calculate totals
     const totalInvestment = goals.reduce((sum, g) => sum + (Number(g.targetAmount) || 0), 0);
-    const totalTransactions = filteredTx.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
     const totalInvested = filteredTx.reduce((sum, tx) => sum + (tx.transactionType === 'withdrawal' || tx.transactionType === 'fees' ? 0 : Number(tx.amount) || 0), 0);
     const totalWithdrawn = filteredTx.reduce((sum, tx) => sum + (tx.transactionType === 'withdrawal' || tx.transactionType === 'fees' ? Number(tx.amount) || 0 : 0), 0);
+    const totalTransactions = totalInvested - totalWithdrawn;
     const totalReturns = filteredTx.reduce((sum, tx) => sum + (tx.transactionType === 'dividend' || tx.transactionType === 'interest' || tx.transactionType === 'bonus' ? Number(tx.amount) || 0 : 0), 0);
     const roi = totalInvestment > 0 ? (((totalTransactions - totalInvestment) / totalInvestment) * 100).toFixed(2) : '0.00';
     

@@ -87,25 +87,25 @@ export default function TaxProfile() {
     fetchProfiles();
   }, []);
 
-  // Indian Tax Calculation Function (New Tax Regime FY 2024-25 with Section 87A rebate)
+  // Indian Tax Calculation Function (New Tax Regime FY 2024-25, Budget July 2024, with Section 87A rebate)
   const calculateIndianTax = (annualIncome) => {
     const income = parseFloat(annualIncome) || 0;
     if (income <= 700000) {
       return 0;
     }
     let tax = 0;
-    
-    // Indian Tax Slabs (FY 2024-25 New Regime)
-    if (income <= 900000) {
-      tax = 15000 + (income - 600000) * 0.10;
+
+    // Indian Tax Slabs (FY 2024-25 New Regime: 0-3L 0%, 3-7L 5%, 7-10L 10%, 10-12L 15%, 12-15L 20%, >15L 30%)
+    if (income <= 1000000) {
+      tax = 20000 + (income - 700000) * 0.10;
     } else if (income <= 1200000) {
-      tax = 45000 + (income - 900000) * 0.15;
+      tax = 50000 + (income - 1000000) * 0.15;
     } else if (income <= 1500000) {
-      tax = 90000 + (income - 1200000) * 0.20;
+      tax = 80000 + (income - 1200000) * 0.20;
     } else {
-      tax = 150000 + (income - 1500000) * 0.30;
+      tax = 140000 + (income - 1500000) * 0.30;
     }
-    
+
     // Add 4% Health and Education Cess
     const cess = tax * 0.04;
     return Math.round(tax + cess);
@@ -148,6 +148,10 @@ export default function TaxProfile() {
     // Validate required fields
     if (!form.panNumber || !form.annualIncome || !form.filingStatus || !form.financialYear) {
       setError('Please fill in all required fields: PAN Number, Annual Income, Filing Status, and Financial Year.');
+      return;
+    }
+    if (parseFloat(form.annualIncome) < 0) {
+      setError('Annual income cannot be negative.');
       return;
     }
     
@@ -207,6 +211,11 @@ export default function TaxProfile() {
       taxPaid === ''
     ) {
       setError('All fields except employer are required.');
+      setSuccess('');
+      return;
+    }
+    if (parseFloat(annualIncome) < 0) {
+      setError('Annual income cannot be negative.');
       setSuccess('');
       return;
     }

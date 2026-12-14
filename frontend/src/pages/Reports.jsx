@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import './Reports.css';
 import { getAllExpenses } from '../api/expenseApi';
-import { getAllStocks } from '../api/stockApi';
+import { getAllStocks, getAllStockTransactions } from '../api/stockApi';
 import { getTaxProfiles } from '../api/taxProfileApi';
 import { getInvestments } from '../api/investmentApi';
 import { getTransactions } from '../api/investmentApi';
@@ -17,6 +17,7 @@ export default function Reports() {
   const [expenses, setExpenses] = useState([]);
   const [investments, setInvestments] = useState([]);
   const [stocks, setStocks] = useState([]);
+  const [stockTransactions, setStockTransactions] = useState([]);
   const [taxProfiles, setTaxProfiles] = useState([]);
   const [transactions, setTransactions] = useState([]);
   
@@ -29,6 +30,7 @@ export default function Reports() {
     getAllExpenses().then(res => setExpenses(res.data || []));
     getInvestments().then(res => setInvestments(res.data || []));
     getAllStocks().then(res => setStocks(res.data || []));
+    getAllStockTransactions().then(res => setStockTransactions(res.data || [])).catch(() => setStockTransactions([]));
     getTaxProfiles().then(res => setTaxProfiles(res.data || []));
     getTransactions().then(res => setTransactions(res.data || []));
   }, []);
@@ -45,8 +47,27 @@ export default function Reports() {
   const bestInvestment = investments.reduce((best, i) => (!best || i.targetAmount > best.targetAmount) ? i : best, null);
   const worstInvestment = investments.reduce((worst, i) => (!worst || i.targetAmount < worst.targetAmount) ? i : worst, null);
 
-  // Stock metrics
-  const totalStockValue = stocks.reduce((sum, s) => sum + (s.currentPrice || s.price || 0), 0);
+  // Stock metrics (net remaining holdings x live price when transactions exist)
+  const totalStockValue = stockTransactions.length > 0
+    ? Object.values(
+        stockTransactions.reduce((acc, tx) => {
+          const key = tx.stockId || tx.stock?.id || tx.symbol || `tx-${tx.id}`;
+          const matchedStock = stocks.find(
+            s => s.id === (tx.stockId || tx.stock?.id) ||
+              (s.symbol && tx.symbol && s.symbol.toUpperCase() === tx.symbol.toUpperCase())
+          );
+          const livePrice = Number(matchedStock?.currentPrice ?? matchedStock?.price ?? tx.currentPrice ?? 0);
+          const qty = Number(tx.quantity || 0);
+          const type = String(tx.transactionType || '').toUpperCase();
+          if (!acc[key]) {
+            acc[key] = { netQty: 0, price: livePrice };
+          }
+          acc[key].price = livePrice;
+          acc[key].netQty += type === 'BUY' ? qty : -qty;
+          return acc;
+        }, {})
+      ).reduce((sum, h) => sum + (Math.max(0, h.netQty) * h.price), 0)
+    : stocks.reduce((sum, s) => sum + (s.currentPrice || s.price || 0), 0);
   const bestStock = stocks.reduce((best, s) => (!best || (s.currentPrice || s.price || 0) > (best.currentPrice || best.price || 0)) ? s : best, null);
   const worstStock = stocks.reduce((worst, s) => (!worst || (s.currentPrice || s.price || 0) < (worst.currentPrice || worst.price || 0)) ? s : worst, null);
 
@@ -90,8 +111,13 @@ export default function Reports() {
     // Get current date for the report
     const currentDate = new Date().toLocaleDateString('en-IN');
     
-    // Calculate additional metrics
-    const totalIncome = Number(income) || 0;
+    // Scale monthly income by distinct expense months (consistent with Expenses page)
+    const distinctMonths = new Set(
+      expenses
+        .filter(e => e && e.expenseDate)
+        .map(e => String(e.expenseDate).slice(0, 7))
+    ).size;
+    const totalIncome = (Number(income) || 0) * Math.max(1, distinctMonths);
     const totalSavings = totalIncome - totalExpense;
     const netWorth = totalInvestment + totalStockValue - totalTax;
     
@@ -326,7 +352,7 @@ export default function Reports() {
                 <th>Goal Name</th>
                 <th>Target Amount</th>
                 <th>Status</th>
-                <th>Financial Year</th>
+                <th>Target Date</th>
               </tr>
             </thead>
             <tbody>
@@ -335,7 +361,7 @@ export default function Reports() {
                   <td>${inv.goalName || 'N/A'}</td>
                   <td>₹${Number(inv.targetAmount).toLocaleString('en-IN')}</td>
                   <td>${inv.status || 'N/A'}</td>
-                  <td>${inv.financialYear || 'N/A'}</td>
+                  <td>${inv.endDate ? String(inv.endDate).slice(0, 10) : 'N/A'}</td>
                 </tr>
               `).join('')}
             </tbody>

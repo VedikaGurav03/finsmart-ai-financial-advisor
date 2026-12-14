@@ -8,8 +8,9 @@ public class StockTransactionDTO {
     private LocalDate transactionDate;
     private String transactionType;
     private double currentPrice;
-    private String symbol; // which we'll fetch from Stocks table
+    private String symbol; // fetched from Stocks table
     private Long id;
+    private Long stockId;
     
 	public StockTransactionDTO() {
 		
@@ -81,8 +82,12 @@ public class StockTransactionDTO {
     public void setId(Long id) {
         this.id = id;
     }
-	
-	
-    
 
+    public Long getStockId() {
+        return stockId;
+    }
+
+    public void setStockId(Long stockId) {
+        this.stockId = stockId;
+    }
 }

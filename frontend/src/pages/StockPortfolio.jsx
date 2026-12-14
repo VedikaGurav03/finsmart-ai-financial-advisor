@@ -127,6 +127,11 @@ export default function StockPortfolio() {
   };
 
   const handleEdit = (tx) => {
+    const resolvedStockId =
+      tx.stock?.id ||
+      tx.stockId ||
+      stocks.find(s => s.symbol && tx.symbol && s.symbol.toUpperCase() === tx.symbol.toUpperCase())?.id ||
+      '';
     setEditId(tx.id);
     setEditForm({
       currentPrice: tx.currentPrice,
@@ -134,7 +139,7 @@ export default function StockPortfolio() {
       quantity: tx.quantity,
       transactionDate: tx.transactionDate?.slice(0, 10),
       transactionType: tx.transactionType,
-      stock: { id: tx.stock?.id || '' },
+      stock: { id: resolvedStockId },
     });
   };
 
@@ -226,27 +231,51 @@ export default function StockPortfolio() {
       .catch(() => setStockError('Failed to delete stock.'));
   };
 
-  // Compute chart data from transactions: total quantity (buy minus sell) per date
+  // Compute chart data from transactions: net quantity (buy minus sell) per date, sorted chronologically
   const chartData = transactions.reduce((acc, tx) => {
     const date = tx.transactionDate?.slice(0, 10);
     if (!date) return acc;
+    const type = String(tx.transactionType || '').toUpperCase();
     const existing = acc.find(item => item.date === date);
-    const qty = tx.transactionType === 'BUY' ? tx.quantity : -tx.quantity;
+    const qty = type === 'BUY' ? Number(tx.quantity || 0) : -Number(tx.quantity || 0);
     if (existing) {
       existing.value += qty;
     } else {
       acc.push({ date, value: qty });
     }
     return acc;
-  }, []);
+  }, []).sort((a, b) => a.date.localeCompare(b.date));
 
-  // Stat Cards (Top)
+  // Stat Cards (Top): compute net held shares per stock so SELLs reduce holdings and P&L includes unrealized + realized gains
+  const holdingsByStock = {};
+  transactions.forEach(tx => {
+    const key = tx.stockId || tx.stock?.id || tx.symbol || `tx-${tx.id}`;
+    const matchedStock = stocks.find(
+      s => s.id === (tx.stockId || tx.stock?.id) || (s.symbol && tx.symbol && s.symbol.toUpperCase() === tx.symbol.toUpperCase())
+    );
+    const livePrice = Number(matchedStock?.currentPrice ?? tx.currentPrice ?? 0);
+    const qty = Number(tx.quantity || 0);
+    const type = String(tx.transactionType || '').toUpperCase();
+    if (!holdingsByStock[key]) {
+      holdingsByStock[key] = { netQty: 0, currentPrice: livePrice };
+    }
+    holdingsByStock[key].currentPrice = livePrice;
+    holdingsByStock[key].netQty += type === 'BUY' ? qty : -qty;
+  });
+
   const totalStocks = stocks.length;
-  const totalValue = transactions.reduce((sum, tx) => sum + (tx.currentPrice * tx.quantity), 0);
-  const totalBuy = transactions.filter(tx => tx.transactionType === 'BUY').reduce((sum, tx) => sum + (tx.purchasePrice * tx.quantity), 0);
-  const totalSell = transactions.filter(tx => tx.transactionType === 'SELL').reduce((sum, tx) => sum + (tx.purchasePrice * tx.quantity), 0);
+  const totalValue = Object.values(holdingsByStock).reduce(
+    (sum, h) => sum + (Math.max(0, h.netQty) * h.currentPrice),
+    0
+  );
+  const totalBuy = transactions
+    .filter(tx => String(tx.transactionType || '').toUpperCase() === 'BUY')
+    .reduce((sum, tx) => sum + (Number(tx.purchasePrice || 0) * Number(tx.quantity || 0)), 0);
+  const totalSell = transactions
+    .filter(tx => String(tx.transactionType || '').toUpperCase() === 'SELL')
+    .reduce((sum, tx) => sum + (Number(tx.purchasePrice || 0) * Number(tx.quantity || 0)), 0);
   const netOrders = transactions.length;
-  const gains = totalSell - totalBuy;
+  const gains = (totalValue + totalSell) - totalBuy;
   const losses = gains < 0 ? gains : 0;
   const netGains = gains > 0 ? gains : 0;
 
@@ -271,16 +300,16 @@ export default function StockPortfolio() {
     // Get current date for the report
     const currentDate = new Date().toLocaleDateString('en-IN');
     
-    // Calculate additional metrics
+    // Calculate additional metrics (unrealized holdings value + realized sell proceeds - total buy cost)
     const totalInvested = totalBuy;
     const totalReturned = totalSell;
-    const netProfit = totalReturned - totalInvested;
+    const netProfit = (totalValue + totalReturned) - totalInvested;
     const profitPercentage = totalInvested > 0 ? ((netProfit / totalInvested) * 100).toFixed(2) : '0.00';
     
     // Group transactions by stock
     const stockTransactions = {};
     transactions.forEach(tx => {
-      const stockSymbol = stocks.find(s => s.id === tx.stock?.id)?.symbol || 'Unknown';
+      const stockSymbol = tx.symbol || stocks.find(s => s.id === (tx.stockId || tx.stock?.id))?.symbol || 'Unknown';
       if (!stockTransactions[stockSymbol]) {
         stockTransactions[stockSymbol] = [];
       }
@@ -438,11 +467,18 @@ export default function StockPortfolio() {
             </thead>
             <tbody>
               ${stocks.map(stock => {
-                const stockTxs = transactions.filter(tx => tx.stock?.id === stock.id);
-                const buyQuantity = stockTxs.filter(tx => tx.transactionType === 'BUY').reduce((sum, tx) => sum + tx.quantity, 0);
-                const sellQuantity = stockTxs.filter(tx => tx.transactionType === 'SELL').reduce((sum, tx) => sum + tx.quantity, 0);
-                const netQuantity = buyQuantity - sellQuantity;
-                const totalValue = netQuantity * stock.currentPrice;
+                const stockTxs = transactions.filter(
+                  tx => (tx.stockId || tx.stock?.id) === stock.id ||
+                    (tx.symbol && stock.symbol && tx.symbol.toUpperCase() === stock.symbol.toUpperCase())
+                );
+                const buyQuantity = stockTxs
+                  .filter(tx => String(tx.transactionType || '').toUpperCase() === 'BUY')
+                  .reduce((sum, tx) => sum + Number(tx.quantity || 0), 0);
+                const sellQuantity = stockTxs
+                  .filter(tx => String(tx.transactionType || '').toUpperCase() === 'SELL')
+                  .reduce((sum, tx) => sum + Number(tx.quantity || 0), 0);
+                const netQuantity = Math.max(0, buyQuantity - sellQuantity);
+                const totalValue = netQuantity * Number(stock.currentPrice || 0);
                 return `
                   <tr>
                     <td>${stock.symbol}</td>
@@ -474,8 +510,8 @@ export default function StockPortfolio() {
             </thead>
             <tbody>
               ${transactions.map(tx => {
-                const stockSymbol = stocks.find(s => s.id === tx.stock?.id)?.symbol || 'Unknown';
-                const totalValue = tx.quantity * tx.currentPrice;
+                const stockSymbol = tx.symbol || stocks.find(s => s.id === (tx.stockId || tx.stock?.id))?.symbol || 'Unknown';
+                const totalValue = Number(tx.quantity || 0) * Number(tx.currentPrice || 0);
                 const profit = tx.transactionType === 'SELL' ? (tx.currentPrice - tx.purchasePrice) * tx.quantity : 0;
                 return `
                   <tr>

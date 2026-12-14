@@ -2,6 +2,7 @@ package com.finsmart.Finsmart_Finances.service.impl;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import org.modelmapper.ModelMapper;
@@ -40,25 +41,50 @@ public class StockTransactionServiceimpl implements StockTransactionService{
 	public StockTransaction converttoEntity(StockTransactionDTO dto) {
 		return MM.map(dto, StockTransaction.class);
 	}
-	
 
+	private String normalizeAndValidateTransaction(StockTransaction s) {
+		if (s == null || s.getStock() == null || s.getStock().getId() == null) {
+			throw new IllegalArgumentException("Valid stock reference with id is required");
+		}
+		if (s.getQuantity() <= 0) {
+			throw new IllegalArgumentException("Quantity must be greater than 0");
+		}
+		if (Double.isNaN(s.getPurchasePrice()) || Double.isInfinite(s.getPurchasePrice()) || s.getPurchasePrice() < 0) {
+			throw new IllegalArgumentException("Purchase price cannot be negative");
+		}
+		if (Double.isNaN(s.getCurrentPrice()) || Double.isInfinite(s.getCurrentPrice()) || s.getCurrentPrice() < 0) {
+			throw new IllegalArgumentException("Current price cannot be negative");
+		}
+		if (s.getTransactionType() == null || s.getTransactionType().trim().isEmpty()) {
+			throw new IllegalArgumentException("Transaction type must be BUY or SELL");
+		}
+		String normalizedType = s.getTransactionType().trim().toUpperCase(Locale.ROOT);
+		if (!"BUY".equals(normalizedType) && !"SELL".equals(normalizedType)) {
+			throw new IllegalArgumentException("Transaction type must be BUY or SELL");
+		}
+		return normalizedType;
+	}
+
+	private StockTransactionDTO enrichDto(StockTransaction entity, Stock fullStock) {
+		StockTransactionDTO dto = converttoDTO(entity);
+		dto.setCurrentPrice(fullStock.getCurrentPrice());
+		dto.setSymbol(fullStock.getSymbol());
+		dto.setStockId(fullStock.getId());
+		return dto;
+	}
 
 	@Override
 	public StockTransactionDTO addtransaction(StockTransaction s) {
-	    if (s == null || s.getStock() == null || s.getStock().getId() == null) {
-	        throw new IllegalArgumentException("Valid stock reference with id is required");
-	    }
+	    String normalizedType = normalizeAndValidateTransaction(s);
 	    Long stockId = s.getStock().getId();
 	    Stock fullStock = stockrepo.findById(stockId)
 	        .orElseThrow(() -> new RuntimeException("Stock not found with ID: " + stockId));
 
+	    s.setTransactionType(normalizedType);
+	    s.setCurrentPrice(fullStock.getCurrentPrice());
 	    s.setStock(fullStock);
 	    StockTransaction saved = stocktransrepo.save(s);
-	    StockTransactionDTO savedDTO = converttoDTO(saved);
-	    savedDTO.setCurrentPrice(fullStock.getCurrentPrice());
-	    savedDTO.setSymbol(fullStock.getSymbol());
-
-	    return savedDTO;
+	    return enrichDto(saved, fullStock);
 	}
 
 	@Override
@@ -70,12 +96,7 @@ public class StockTransactionServiceimpl implements StockTransactionService{
 	        Long stockId = s.getStock().getId();
 	        Stock fullStock = stockrepo.findById(stockId)
 	            .orElseThrow(() -> new RuntimeException("Stock not found with ID: " + stockId));
-
-	        StockTransactionDTO con = converttoDTO(s);
-	        con.setCurrentPrice(fullStock.getCurrentPrice());
-	        con.setSymbol(fullStock.getSymbol());
-
-	        ssDTO.add(con);
+	        ssDTO.add(enrichDto(s, fullStock));
 	    }
 
 	    return ssDTO;
@@ -90,11 +111,7 @@ public class StockTransactionServiceimpl implements StockTransactionService{
 	    Stock fullStock = stockrepo.findById(stockId)
 	        .orElseThrow(() -> new RuntimeException("Stock not found with ID: " + stockId));
 
-	    StockTransactionDTO con = converttoDTO(s);
-	    con.setCurrentPrice(fullStock.getCurrentPrice());
-	    con.setSymbol(fullStock.getSymbol());
-
-	    return Optional.of(con);
+	    return Optional.of(enrichDto(s, fullStock));
 	}
 
 	@Override
@@ -106,26 +123,19 @@ public class StockTransactionServiceimpl implements StockTransactionService{
 	public StockTransactionDTO updateTransaction(Long id, StockTransaction stockTransaction) {
 	    StockTransaction existing = stocktransrepo.findById(id)
 	        .orElseThrow(() -> new RuntimeException("StockTransaction not found with ID: " + id));
-	    if (stockTransaction == null || stockTransaction.getStock() == null || stockTransaction.getStock().getId() == null) {
-	        throw new IllegalArgumentException("Valid stock reference with id is required");
-	    }
-	    // Fetch the managed Stock entity
+	    String normalizedType = normalizeAndValidateTransaction(stockTransaction);
 	    Long stockId = stockTransaction.getStock().getId();
 	    Stock fullStock = stockrepo.findById(stockId)
 	        .orElseThrow(() -> new RuntimeException("Stock not found with ID: " + stockId));
-	    // Update fields
-	    existing.setCurrentPrice(stockTransaction.getCurrentPrice());
+
+	    existing.setCurrentPrice(fullStock.getCurrentPrice());
 	    existing.setPurchasePrice(stockTransaction.getPurchasePrice());
 	    existing.setQuantity(stockTransaction.getQuantity());
 	    existing.setTransactionDate(stockTransaction.getTransactionDate());
-	    existing.setTransactionType(stockTransaction.getTransactionType());
-	    existing.setStock(fullStock); // Attach managed entity
-	    // Save and return updated DTO
+	    existing.setTransactionType(normalizedType);
+	    existing.setStock(fullStock);
 	    StockTransaction updated = stocktransrepo.save(existing);
-	    StockTransactionDTO updatedDTO = converttoDTO(updated);
-	    updatedDTO.setCurrentPrice(fullStock.getCurrentPrice());
-	    updatedDTO.setSymbol(fullStock.getSymbol());
-	    return updatedDTO;
+	    return enrichDto(updated, fullStock);
 	}
 
 }

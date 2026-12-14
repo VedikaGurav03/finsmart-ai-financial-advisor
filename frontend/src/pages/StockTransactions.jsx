@@ -46,7 +46,11 @@ export default function StockTransactions() {
   const handleAdd = (e) => {
     e.preventDefault();
     setError(''); setSuccess('');
-    createStockTransaction({ ...form, stock: { id: form.stock.id } })
+    createStockTransaction({
+      ...form,
+      transactionType: String(form.transactionType || '').trim().toUpperCase(),
+      stock: { id: Number(form.stock.id) }
+    })
       .then(() => {
         setSuccess('Transaction added.');
         setForm(initialForm);
@@ -63,12 +67,16 @@ export default function StockTransactions() {
       quantity: tx.quantity,
       transactionDate: tx.transactionDate?.slice(0, 10),
       transactionType: tx.transactionType,
-      stock: { id: tx.stock?.id || '' },
+      stock: { id: tx.stock?.id || tx.stockId || '' },
     });
   };
 
   const handleEditSave = (id) => {
-    updateStockTransaction(id, { ...editForm, stock: { id: editForm.stock.id } })
+    updateStockTransaction(id, {
+      ...editForm,
+      transactionType: String(editForm.transactionType || '').trim().toUpperCase(),
+      stock: { id: Number(editForm.stock.id) }
+    })
       .then(() => {
         setSuccess('Transaction updated.');
         setEditId(null);
@@ -140,7 +148,7 @@ export default function StockTransactions() {
                   <td>{tx.quantity}</td>
                   <td>{tx.transactionDate?.slice(0, 10)}</td>
                   <td>{tx.transactionType}</td>
-                  <td>{tx.stock?.id}</td>
+                  <td>{tx.stock?.id || tx.stockId || tx.symbol}</td>
                   <td>
                     <button onClick={() => handleEdit(tx)}>Edit</button>
                     <button onClick={() => handleDelete(tx.id)}>Delete</button>

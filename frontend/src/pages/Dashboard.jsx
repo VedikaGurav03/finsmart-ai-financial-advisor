@@ -4,9 +4,9 @@ import { FaWallet, FaChartLine, FaPiggyBank, FaFileInvoiceDollar } from 'react-i
 import { useNavigate } from 'react-router-dom';
 // Import API functions
 import { getAllExpenses } from '../api/expenseApi';
-import { getAllStocks } from '../api/stockApi';
+import { getAllStocks, getAllStockTransactions } from '../api/stockApi';
 import { getTaxProfiles } from '../api/taxProfileApi';
-import { getIncome } from '../api/incomeApi'; // For investments, if you have a separate API, use that instead
+import { getInvestments } from '../api/investmentApi';
 import { PieLabelRenderProps } from 'recharts'; // for type hinting if needed
 import { AiOutlineInfoCircle } from 'react-icons/ai';
 import { MdFormatAlignJustify } from 'react-icons/md';
@@ -58,10 +58,29 @@ export default function Dashboard() {
         }
       });
 
-    getAllStocks()
-      .then(res => {
-        const stocks = res.data || [];
-        setTotalStocks(stocks.reduce((sum, s) => sum + (s.currentPrice || s.price || 0), 0));
+    Promise.all([
+      getAllStocks(),
+      getAllStockTransactions().catch(() => ({ data: [] }))
+    ])
+      .then(([stocksRes, txRes]) => {
+        const stocks = stocksRes.data || [];
+        const txs = txRes.data || [];
+        if (txs.length > 0) {
+          const holdings = {};
+          txs.forEach(tx => {
+            const key = tx.stockId || tx.stock?.id || tx.symbol || `tx-${tx.id}`;
+            const matched = stocks.find(s => s.id === (tx.stockId || tx.stock?.id) || s.symbol === tx.symbol);
+            const livePrice = Number(matched?.currentPrice ?? tx.currentPrice ?? 0);
+            const qty = Number(tx.quantity || 0);
+            const type = String(tx.transactionType || '').toUpperCase();
+            if (!holdings[key]) holdings[key] = { netQty: 0, currentPrice: livePrice };
+            holdings[key].currentPrice = livePrice;
+            holdings[key].netQty += type === 'BUY' ? qty : -qty;
+          });
+          setTotalStocks(Object.values(holdings).reduce((sum, h) => sum + (Math.max(0, h.netQty) * h.currentPrice), 0));
+        } else {
+          setTotalStocks(stocks.reduce((sum, s) => sum + (s.currentPrice || s.price || 0), 0));
+        }
       })
       .catch(error => {
         console.error('Error fetching stocks:', error);
@@ -84,28 +103,18 @@ export default function Dashboard() {
         }
       });
 
-    // For investments, if you have a separate API, use it. Here, using incomes as a placeholder.
-    if (getIncome) {
-      getIncome()
-        .then(res => {
-          let investments = [];
-          if (Array.isArray(res.data)) {
-            investments = res.data;
-          } else if (res.data && Array.isArray(res.data.incomes)) {
-            investments = res.data.incomes;
-          } else if (res.data) {
-            investments = [res.data];
-          }
-          setTotalInvestments(investments.reduce((sum, i) => sum + (i.amount || 0), 0));
-        })
-        .catch(error => {
-          console.error('Error fetching income:', error);
-          if (error.response && error.response.status === 401) {
-            localStorage.removeItem('user');
-            window.location.href = '/login';
-          }
-        });
-    }
+    getInvestments()
+      .then(res => {
+        const goals = Array.isArray(res.data) ? res.data : [];
+        setTotalInvestments(goals.reduce((sum, g) => sum + (Number(g.targetAmount) || 0), 0));
+      })
+      .catch(error => {
+        console.error('Error fetching investments:', error);
+        if (error.response && error.response.status === 401) {
+          localStorage.removeItem('user');
+          window.location.href = '/login';
+        }
+      });
   }, []);
 
   // Pie Chart: Expenses by category
@@ -139,7 +148,7 @@ export default function Dashboard() {
         const stocks = res.data || [];
         // If stocks have a date or time, use it; else, mock by index
         const data = stocks.map((s, idx) => ({
-          name: s.name || `Stock ${idx + 1}`,
+          name: s.symbol || s.name || `Stock ${idx + 1}`,
           Value: s.currentPrice || s.price || 0,
           idx
         }));

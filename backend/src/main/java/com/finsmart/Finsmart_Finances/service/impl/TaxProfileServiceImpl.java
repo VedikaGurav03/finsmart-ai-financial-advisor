@@ -49,39 +49,43 @@ public class TaxProfileServiceImpl implements TaxProfileService {
 	private TaxProfile converttomod(TaxProfileDTO td) {
 		return mm.map(td, TaxProfile.class);
 	}
+
+	/**
+	 * Indian New Tax Regime (FY 2024-25, Budget July 2024) progressive slab calculation
+	 * with Section 87A rebate (tax = 0 for taxable income <= Rs. 7,00,000) and 4% cess.
+	 */
+	public static double calculateIndianNewRegimeTax(double annualIncome) {
+		if (Double.isNaN(annualIncome) || Double.isInfinite(annualIncome) || annualIncome < 0) {
+			throw new IllegalArgumentException("Annual income cannot be negative");
+		}
+		if (annualIncome <= 700000.0) {
+			return 0.0;
+		}
+		double tax;
+		if (annualIncome <= 1000000.0) {
+			tax = 20000.0 + (annualIncome - 700000.0) * 0.10;
+		} else if (annualIncome <= 1200000.0) {
+			tax = 50000.0 + (annualIncome - 1000000.0) * 0.15;
+		} else if (annualIncome <= 1500000.0) {
+			tax = 80000.0 + (annualIncome - 1200000.0) * 0.20;
+		} else {
+			tax = 140000.0 + (annualIncome - 1500000.0) * 0.30;
+		}
+		return (double) Math.round(tax * 1.04);
+	}
 	
 	@Override
 	public TaxProfileDTO saveTaxProfile(TaxProfile taxProfile) {
-		double deduction;
-		if(taxProfile == null) {
+		if (taxProfile == null) {
 			log.warn("Invalid Tax Profile");
 			throw new IllegalArgumentException("Invalid Tax Profile");
 		}
-		double annualincome = taxProfile.getAnnualIncome();
-		if(annualincome >= 2400001) {
-			deduction = annualincome*0.30;
-		}
-		else if(annualincome > 2000000 && annualincome <= 2400000 ) {
-			deduction = annualincome*0.25;
-		}
-		else if(annualincome > 1600000 && annualincome <= 2000000 ) {
-			deduction = annualincome*0.20;
-		}
-		else if(annualincome > 1200000 && annualincome <= 1600000 ) {
-			deduction = annualincome*0.15;
-		}
-		else if(annualincome > 800000 && annualincome <= 1200000 ) {
-			deduction = annualincome*0.10;
-		}
-		else if(annualincome > 400000 && annualincome <= 800000 ) {
-			deduction = annualincome*0.05;
-		}
-		else {
-			deduction = 0.0;
-		}
-		
-		taxProfile.setDeductions(deduction);
-		taxProfile.setTaxPaid(deduction);
+		double annualIncome = taxProfile.getAnnualIncome();
+		double calculatedTax = calculateIndianNewRegimeTax(annualIncome);
+		double safeDeductions = taxProfile.getDeductions() > 0 ? taxProfile.getDeductions() : 0.0;
+
+		taxProfile.setDeductions(safeDeductions);
+		taxProfile.setTaxPaid(calculatedTax);
 		
 		return converttodto(taxRepo.save(taxProfile));
 	}
@@ -98,44 +102,33 @@ public class TaxProfileServiceImpl implements TaxProfileService {
 
 	@Override
 	public List<TaxProfileDTO> getByUserId(Long userId) {
-		System.out.println("=== TAX PROFILE SERVICE CALLED ===");
-		System.out.println("User ID: " + userId);
-		
-		if(userId == null) {
-			System.out.println("ERROR: User ID is null");
+		if (userId == null) {
 			log.warn("Invalid UserID");
 			throw new IllegalArgumentException("Invalid UserID");
 		}
 		
-		if(!userepo.existsById(userId)) {
-			System.out.println("ERROR: User not found with ID: " + userId);
-			log.warn("No user found with ID: {}",userId);
+		if (!userepo.existsById(userId)) {
+			log.warn("No user found with ID: {}", userId);
 			throw new UserNotfoundException(userId);
 		}
 		
-		System.out.println("User exists, looking for tax profiles...");
 		List<TaxProfile> taxProfiles = taxRepo.findByUserId(userId);
-		
-		if(taxProfiles == null || taxProfiles.isEmpty()) {
-			System.out.println("No tax profiles found for user: " + userId);
+		if (taxProfiles == null || taxProfiles.isEmpty()) {
 			log.info("No tax profiles found for user with UserId: {}", userId);
-			return new ArrayList<>(); // Return empty list instead of null
+			return new ArrayList<>();
 		}
 		
-		System.out.println("Found " + taxProfiles.size() + " tax profiles, converting to DTOs...");
 		List<TaxProfileDTO> taxProfileDTOs = taxProfiles.stream()
 			.map(this::converttodto)
 			.collect(Collectors.toList());
 		
-		System.out.println("Successfully converted " + taxProfileDTOs.size() + " profiles to DTOs");
 		log.info("Found {} Tax Profiles for user with UserId: {}", taxProfileDTOs.size(), userId);
-		
 		return taxProfileDTOs;
 	}
 
 	@Override
 	public void deleteTaxProfile(Long id) {
-		if(!taxRepo.existsById(id)) {
+		if (!taxRepo.existsById(id)) {
 			throw new ResourceNotFoundException("Tax Profile", id);
 		}
 		taxRepo.deleteById(id);
@@ -143,38 +136,35 @@ public class TaxProfileServiceImpl implements TaxProfileService {
 
 	@Override
 	public void deleteTaxProfileOfUser(Long userId) {
-		if(userId == null) {
+		if (userId == null) {
 			log.warn("Invalid UserID");
 			throw new IllegalArgumentException("Invalid UserID");
 		}
-		if(!userepo.existsById(userId)) {
-			log.warn("No user found with ID: {}",userId);
+		if (!userepo.existsById(userId)) {
+			log.warn("No user found with ID: {}", userId);
 			throw new UserNotfoundException(userId);
 		}
 		
 		List<TaxProfile> taxProfiles = taxRepo.findByUserId(userId);
-		if(taxProfiles == null || taxProfiles.isEmpty()) {
+		if (taxProfiles == null || taxProfiles.isEmpty()) {
 			log.warn("No Tax Profile found of the logged User");
 			throw new ResourceNotFoundException("Tax Profile of User with UserId", userId);
 		}
 		
-		// Delete the first tax profile (assuming one user has one tax profile)
 		TaxProfile taxProfile = taxProfiles.get(0);
 		taxRepo.delete(taxProfile);
 	}
 
 	@Override
 	public User findbyusername(String username) {
-		if(username == null) {
+		if (username == null) {
 			log.warn("Username cannot be NULL");
 			throw new IllegalArgumentException("Username cannot be null");
 		}
-		if(!userepo.existsByUsername(username)) {
+		if (!userepo.existsByUsername(username)) {
 			log.warn("No User Found with username");
 			throw new ResourceNotPresent("User", username);
 		}
-		User user = userepo.findByUsername(username);
-		
-		return user;
+		return userepo.findByUsername(username);
 	}
 }
